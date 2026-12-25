@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import subprocess
 import wave
 from dataclasses import dataclass
 from typing import Optional
@@ -51,6 +52,52 @@ def list_input_microphones() -> list[str]:
         return []
 
 
+def _wav_bytes_to_flac_bytes(wav_bytes: bytes) -> bytes:
+    """Convert WAV bytes to FLAC bytes using the bundled arm64/cross-platform ffmpeg."""
+    import imageio_ffmpeg
+
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    proc = subprocess.run(
+        [
+            ffmpeg_exe,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "wav",
+            "-i",
+            "pipe:0",
+            "-f",
+            "flac",
+            "pipe:1",
+        ],
+        input=wav_bytes,
+        capture_output=True,
+        timeout=30,
+    )
+    if proc.returncode != 0 or not proc.stdout:
+        stderr = proc.stderr.decode("utf-8", errors="ignore").strip()
+        raise OSError(f"ffmpeg FLAC conversion failed: {stderr or 'empty output'}")
+    return proc.stdout
+
+
+class _AudioDataWithFFmpegFallback(sr.AudioData):
+    """AudioData that falls back to imageio-ffmpeg when bundled flac cannot run."""
+
+    def get_flac_data(
+        self,
+        convert_rate: Optional[int] = None,
+        convert_width: Optional[int] = None,
+    ) -> bytes:
+        try:
+            return super().get_flac_data(convert_rate=convert_rate, convert_width=convert_width)
+        except OSError:
+            if self.sample_width > 3 and convert_width is None:
+                convert_width = 3
+            wav_bytes = self.get_wav_data(convert_rate, convert_width)
+            return _wav_bytes_to_flac_bytes(wav_bytes)
+
+
 def transcribe_audio_bytes(
     audio_bytes: bytes,
     language: str = "en-IN",
@@ -66,7 +113,12 @@ def transcribe_audio_bytes(
     recognizer = sr.Recognizer()
     try:
         with sr.AudioFile(io.BytesIO(audio_bytes)) as source:
-            audio_data = recognizer.record(source)
+            raw_audio = recognizer.record(source)
+        audio_data = _AudioDataWithFFmpegFallback(
+            raw_audio.frame_data,
+            raw_audio.sample_rate,
+            raw_audio.sample_width,
+        )
     except Exception as exc:
         return TranscriptionResult(
             success=False,

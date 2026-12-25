@@ -15,7 +15,9 @@ NUM_FRAMES = 30
 NUM_LANDMARKS_PER_HAND = 21
 NUM_COORDS = 3
 FEATURES_PER_HAND = NUM_LANDMARKS_PER_HAND * NUM_COORDS  # 63
-NUM_FEATURES = FEATURES_PER_HAND * 2  # 126
+NUM_LANDMARK_FEATURES = FEATURES_PER_HAND * 2  # 126
+NUM_EXTRA_FEATURES = 10
+NUM_FEATURES = NUM_LANDMARK_FEATURES + NUM_EXTRA_FEATURES  # 136
 
 
 def extract_frame_features_from_detection(
@@ -82,9 +84,38 @@ def extract_frame_features(
     frame_bgr: np.ndarray,
     detector: mp.tasks.vision.HandLandmarker,
 ) -> Tuple[np.ndarray, np.ndarray, DualViewDetectionResult]:
-    """Run dual-view detection on a single BGR frame and extract 126 features."""
+    """Run dual-view detection on a single BGR frame and extract 136 features."""
     detection = detect_hands_dual_view(frame_bgr, detector)
     features, hand_mask = extract_frame_features_from_detection(detection)
+    # Add 10 experimental finger-ratio features (5 per hand)
+    fingertips = [4, 8, 12, 16, 20]
+
+    for hand_idx in range(2):
+        if not hand_mask[hand_idx]:
+            continue
+
+        start = hand_idx * FEATURES_PER_HAND
+        hand = features[start:start + FEATURES_PER_HAND].reshape(21, 3)
+
+        wrist = hand[0, :2]
+        middle_base = hand[9, :2]
+
+        if not np.any(wrist) or not np.any(middle_base):
+            continue
+
+        palm_length = np.linalg.norm(wrist - middle_base)
+
+        if palm_length < 1e-6:
+            continue
+
+        ratios = [
+            np.linalg.norm(hand[i, :2] - wrist) / palm_length
+            for i in fingertips
+        ]
+
+        extra_start = NUM_LANDMARK_FEATURES + hand_idx * 5
+        features[extra_start:extra_start + 5] = ratios
+
     return features, hand_mask, detection
 
 

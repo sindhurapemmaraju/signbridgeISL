@@ -14,7 +14,7 @@ import tensorflow as tf
 from src import resolve_model_file
 from src.data_preprocessing import NUM_FEATURES, NUM_FRAMES
 
-MODEL_FILENAME = "signbridge_cnn.keras"
+MODEL_FILENAME = "signbridge_cnn_finger_features.keras"
 LABEL_MAPPING_FILENAME = "label_mapping.json"
 
 
@@ -65,7 +65,7 @@ def invert_label_mapping(label_mapping: Dict[str, int]) -> Dict[int, str]:
 
 
 def load_sign_model(model_path: Optional[Path | str] = None) -> tf.keras.Model:
-    """Load the selected 126-feature ``signbridge_cnn.keras`` model once."""
+    """Load the experimental 136-feature CNN model once."""
     path = (
         Path(model_path)
         if model_path is not None
@@ -85,7 +85,7 @@ def load_sign_model(model_path: Optional[Path | str] = None) -> tf.keras.Model:
 
 
 class SignPredictor:
-    """Reusable inference wrapper around ``signbridge_cnn.keras``."""
+    """Reusable inference wrapper around the experimental CNN."""
 
     def __init__(
         self,
